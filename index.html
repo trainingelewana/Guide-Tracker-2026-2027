@@ -1426,7 +1426,11 @@ function fetchSheetTab(sheetId, tabName) {
       }
       resolve(gvizTableToRows(resp.table));
     };
-    script.onerror = () => { cleanup(); reject(new Error(`Could not reach Google Sheets to read tab "${tabName}".`)); };
+    const timeout = setTimeout(() => { cleanup(); reject(new Error(`Timed out while reading "${tabName}" from Google Sheets; verify viewer access.`)); }, 15000);
+    const originalCleanup = cleanup;
+    // Cancel the timeout on every resolved or rejected request.
+    script.addEventListener('load', () => clearTimeout(timeout), {once:true});
+    script.onerror = () => { clearTimeout(timeout); originalCleanup(); reject(new Error(`Could not reach Google Sheets to read tab "${tabName}".`)); };
     script.src = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?sheet=${encodeURIComponent(tabName)}&tqx=responseHandler:${callbackName}`;
     document.body.appendChild(script);
   });
@@ -1752,15 +1756,38 @@ async function loadLiveData(sheetId) {
 // ── Loads live data automatically on every page open. No manual
 // connection step, no links to paste — it just reads the workbook. ──
 async function init(){
+  // Render available data first; never make the entire UI depend on a remote read.
+  const showStatus = (message, failed=false) => {
+    let el = document.getElementById('guide-live-connection-status');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'guide-live-connection-status';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'margin:10px 28px;padding:10px 14px;border-radius:5px;font-size:12px;border:1px solid #BD9A5E;background:#FFF9EE;color:#2E2B28';
+      (document.querySelector('.main') || document.body).prepend(el);
+    }
+    el.textContent = message;
+    el.style.borderColor = failed ? '#B5562B' : '#BD9A5E';
+  };
+  try {
+    collapsedPhases = null;
+    renderAll();
+    showStatus('Connecting to the live Guide Tracker spreadsheet…');
+  } catch (e) {
+    console.error('Initial dashboard render failed:', e);
+    showStatus('Dashboard display error: ' + e.message, true);
+  }
   try {
     await loadLiveData(extractSheetId(DEFAULT_SHEET_URL));
+    collapsedPhases = null;
+    renderAll();
+    showStatus('Live Guide Tracker data loaded successfully.');
   } catch(e) {
-    console.warn('Live data load failed, showing last-known data instead:', e);
+    console.error('Guide Tracker live data failed:', e);
+    showStatus('Live connection failed: ' + e.message + '. Existing dashboard information may be out of date.', true);
   }
-  collapsedPhases = null;
-  renderAll();
-  alignFrozenColumns('ob-task-table', currentFrozenCount('ob-task-table'));
-  document.getElementById('live-date').textContent=new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+  const dateEl = document.getElementById('live-date');
+  if (dateEl) dateEl.textContent = new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
 }
 
 function renderAll(){
@@ -1924,7 +1951,7 @@ function renderPDP() {
     </tr>`).join('') || `<tr><td colspan="10" style="text-align:center;padding:20px;color:var(--ash)">No PDP records match the current filters.</td></tr>`;
 }
 
-init();
+document.addEventListener('DOMContentLoaded', () => { init(); });
 
 // ── SOP Training Matrix ──────────────────────────────────────────
 const MX_DATA = {"sops": [["GEN GS – 001", "Guide Professional Standards & Conduct", "General Standards"], ["GEN GS – 002", "Guide Grooming, Hygiene & Uniform Standards", "General Standards"], ["GEN GS – 003", "Guest Communication & Hosting Standards", "General Standards"], ["GEN GS – 004", "Guest Meet & Greet Procedures", "General Standards"], ["GEN GS – 005", "Guide Preparation & Activity Readiness", "General Standards"], ["GEN GS – 006", "Guest Briefing Procedures", "General Standards"], ["GEN GS – 007", "Wildlife Viewing & Sighting Management Standards", "General Standards"], ["GEN GS – 008", "Bush F&B Service Standards", "General Standards"], ["GEN GS – 009", "Radio Communication Standards", "General Standards"], ["GEN GS – 010", "Guiding Photographers Standards", "General Standards"], ["GEN GS – 011", "Guide Equipment & Documentation Standards", "General Standards"], ["GEN GS – 012", "Area Code of Conduct Compliance", "General Standards"], ["GEN GS – 013", "Guide Apprenticeship & Trainee Guide Standards", "General Standards"], ["GEN GS – 014", "Guide Training, Certification & First Aid Compliance", "General Standards"], ["GEN GS – 015", "Guide Daily Briefing & Handover Standards", "General Standards"], ["GEN DG – 001", "Driver Guide Vehicle Preparation", "Driving Guide Standards"], ["GEN DG – 002", "Safe Driving Standards During Safari Activities", "Driving Guide Standards"], ["GEN DG – 003", "Off-Road Driving Procedures", "Driving Guide Standards"], ["GEN DG – 004", "Night Game Drive Procedures", "Driving Guide Standards"], ["GEN DG – 005", "Guest Safety During Vehicle Activities", "Driving Guide Standards"], ["GEN DG – 006", "Driver Guide Vehicle Allocation Procedures", "Driving Guide Standards"], ["GEN DG – 007", "Driver Guide Daily Vehicle Inspection Procedures", "Driving Guide Standards"], ["GEN DG – 008", "Comfort Stop & Bush Toilet Procedures", "Driving Guide Standards"], ["GEN DG – 009", "Airport & Airstrip Transfer Procedures", "Driving Guide Standards"], ["GEN DG – 010", "Private Vehicle / VIP Vehicle Allocation Standards", "Driving Guide Standards"], ["GEN WG – 001", "Walking Safari Preparation Procedures", "Walking Guide Standards"], ["GEN WG – 002", "Walking Safari Guest Safety Briefing", "Walking Guide Standards"], ["GEN WG – 003", "Walking Safari Operational Procedures", "Walking Guide Standards"], ["GEN WG – 004", "Dangerous Game Approach Procedures", "Walking Guide Standards"], ["GEN WG – 005", "Walking Safari Emergency Procedures", "Walking Guide Standards"], ["GEN WG – 006", "Walking Safari Firearm Handling Procedures", "Walking Guide Standards"], ["GEN WG – 007", "Walking Safari Guest Positioning & Formation Procedures", "Walking Guide Standards"], ["GEN WG – 008", "Walking Safari Communication & Hand Signal Procedures", "Walking Guide Standards"], ["GEN WG – 009", "Walking Safari Rest Stop & Bush Coffee Procedures", "Walking Guide Standards"], ["GEN WG – 010", "Walking Safari Post-Activity Procedures", "Walking Guide Standards"], ["GEN WG – 011", "Walking Safari Tracking & Spoor Interpretation Procedures", "Walking Guide Standards"], ["GEN WG – 012", "Walking Safari Guest Comfort & Fitness Monitoring", "Walking Guide Standards"], ["GEN WG – 013", "Walking Safari Environmental & Conservation Compliance", "Walking Guide Standards"]], "guides": [], "props": [["LTC", "Loisaba Tented Camp", "Loisaba Conservancy", "KE", ""], ["LSB", "Loisaba Star Beds", "Loisaba Conservancy", "KE", ""], ["LLS", "Loisaba Lodo Springs", "Loisaba Conservancy", "KE", ""], ["LSC", "Lewa Safari Camp", "Lewa Conservancy", "KE", ""], ["KHL", "Kifaru House Lewa", "Lewa Conservancy", "KE", ""], ["SRM", "Sand River Mara", "Mara", "KE", ""], ["EPC", "Elephant Pepper Camp", "Mara", "KE", ""], ["LEPC", "Little Elephant Pepper Camp", "Mara", "KE", ""], ["TCA", "Tortilis Camp Amboseli", "Amboseli", "KE", ""], ["EKM", "Elsa's Kopje Meru", "Meru National Park", "KE", ""], ["KLZ", "Kilindi Zanzibar", "Zanzibar", "TZ", ""], ["ACL", "Arusha Coffee Lodge", "Arusha / Tarangire", "TZ", ""], ["TTT", "Tarangire Treetops", "Arusha / Tarangire", "TZ", ""], ["TMN", "The Manor at Ngorongoro", "Arusha / Tarangire", "TZ", ""], ["SPC", "Serengeti Pioneer Camp", "Serengeti", "TZ", ""], ["SMC", "Serengeti Migration Camp", "Serengeti", "TZ", ""], ["SXR", "Serengeti Explorer", "Explorer Brand", "TZ", ""], ["NXR", "Ngorongoro Explorer", "Explorer Brand", "TZ", "Opening Q2 2027"], ["LKC", "Lake Kivumbu Camp", "Rwanda", "RW", "Opening 1 July 2027"], ["RW2", "Rwanda Property 2", "Rwanda", "RW", "Opening mid-2027"]]};
