@@ -1412,7 +1412,7 @@ function parseCSVText(text) {
 // that restriction, which is why this is the standard, reliable way to
 // read a public Google Sheet from an external site.
 let _gvizCallbackCounter = 0;
-function fetchSheetTab(sheetId, tabName) {
+function fetchSheetTab(sheetId, tabName, gid) {
   return new Promise((resolve, reject) => {
     const callbackName = '_gvizCb' + (_gvizCallbackCounter++);
     const script = document.createElement('script');
@@ -1431,7 +1431,7 @@ function fetchSheetTab(sheetId, tabName) {
     // Cancel the timeout on every resolved or rejected request.
     script.addEventListener('load', () => clearTimeout(timeout), {once:true});
     script.onerror = () => { clearTimeout(timeout); originalCleanup(); reject(new Error(`Could not reach Google Sheets to read tab "${tabName}".`)); };
-    script.src = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?sheet=${encodeURIComponent(tabName)}&tqx=responseHandler:${callbackName}`;
+    script.src = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?${gid ? 'gid=' + encodeURIComponent(gid) : 'sheet=' + encodeURIComponent(tabName)}&tqx=responseHandler:${callbackName}`;
     document.body.appendChild(script);
   });
 }
@@ -1484,7 +1484,11 @@ function renameWho(w) {
 // Parses one phase tab's rows into task objects, tracking section headers
 // (rows where column B has text but column C is blank) as we go, exactly
 // matching how the workbook itself is structured.
-function parseTaskRows(rows, phaseLabel, hasOwnerCol) {
+function parseTaskRows(rows, phaseLabel, hasOwnerCol, cols) {
+  // Column indices (0 = column A). Default = 30/60/90-Day & Q4 layout:
+  // D Who, E Target, G Status, H Owner. The 2027 WORKING tabs use
+  // D Who, G Target Dates, I Status, J Owner.
+  cols = Object.assign({who:3, target:4, status:6, owner:7}, cols || {});
   const out = [];
   let section = '';
   let n = 0;
@@ -1500,10 +1504,10 @@ function parseTaskRows(rows, phaseLabel, hasOwnerCol) {
     out.push({
       num: n,
       task: c,
-      who: renameWho((row[3]||'').trim()),
-      target: (row[4]||'').trim(),
-      status: (row[6]||'⬜ Not Started').trim() || '⬜ Not Started',
-      owner: hasOwnerCol ? renameWho((row[7]||'').trim()) : '',
+      who: renameWho((row[cols.who]||'').trim()),
+      target: (row[cols.target]||'').trim(),
+      status: (row[cols.status]||'⬜ Not Started').trim() || '⬜ Not Started',
+      owner: hasOwnerCol ? renameWho((row[cols.owner]||'').trim()) : '',
       notes: '',
       cat: classifyCat(c),
       priority: 'High',
@@ -1522,15 +1526,18 @@ async function loadLiveData(sheetId) {
     {label:'60-Day (Oct 26)', owner:false},
     {label:'90-Day (Nov 26)', owner:false},
     {label:'Q4 2026 (Dec)', owner:true},
-    {label:'H1 2027 (Jan–Jun)', owner:true},
-    {label:'H2 2027 (Jul–Dec)', owner:true},
+    // The 2027 plans live in the WORKING tabs. They are read by tab ID (gid),
+    // not name: if a tab name doesn't match, Google silently returns the first
+    // tab (Dashboard) instead of an error, which filled H1/H2 with Dashboard rows.
+    {label:'H1 2027 (Jan–Jun)', owner:true, gid:'1589879321', cols:{who:3, target:6, status:8, owner:9}},
+    {label:'H2 2027 (Jul–Dec)', owner:true, gid:'1565662832', cols:{who:3, target:6, status:8, owner:9}},
   ];
 
   setStatus('Loading tasks…');
   let newTasks = [];
   for (const pt of PHASE_TABS) {
-    const rows = await fetchSheetTab(sheetId, pt.label);
-    newTasks = newTasks.concat(parseTaskRows(rows, pt.label, pt.owner));
+    const rows = await fetchSheetTab(sheetId, pt.label, pt.gid);
+    newTasks = newTasks.concat(parseTaskRows(rows, pt.label, pt.owner, pt.cols));
   }
 
   setStatus('Loading guides…');
